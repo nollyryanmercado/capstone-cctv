@@ -1,0 +1,10 @@
+{
+  "apiEndpoint": "http://192.168.1.9:8000",
+  "authToken": "your-secret-token",
+  "frameRate": 5,
+  "compressionQuality": 0.7,
+  "recognitionEnabled": true,
+  "requestTimeout": 5000,
+  "maxRetries": 2,
+  "muteCameraSound": true
+}
