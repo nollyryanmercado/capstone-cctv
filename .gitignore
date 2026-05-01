@@ -362,12 +362,12 @@ test-*.js
 *.test.js
 *.spec.js
 
-# Batch files (Windows specific scripts)
-*.bat
+# Batch files - KEEP THESE (Windows startup scripts)
+# *.bat  # COMMENTED OUT - we want to include .bat files
 
-# Local development scripts
-start-*.sh
-stop-*.sh
+# Local development scripts (optional - uncomment to exclude)
+# start-*.sh
+# stop-*.sh
 
 # Backup files
 *.backup.*
