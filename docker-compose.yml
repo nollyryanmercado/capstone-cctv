@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  # GuardianEye CCTV Backend Service
+  guardianeye-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: guardianeye-api
+    restart: unless-stopped
+    
+    # Environment variables
+    environment:
+      - AUTH_TOKEN=${AUTH_TOKEN:-your-secret-token}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - PYTHONUNBUFFERED=1
+    
+    # Port mappings
+    ports:
+      - "8080:8080"  # API server
+      - "8000:8000"  # HTTPS web server (camera)
+      - "8001:8001"  # HTTP web server (monitor/recordings)
+    
+    # Volume mappings for data persistence
+    volumes:
+      # Recordings storage
+      - ./recordings:/app/recordings
+      
+      # Known faces database
+      - ./api/known_faces:/app/api/known_faces
+      - ./api/registered_photos:/app/api/registered_photos
+      
+      # SSL certificates (if you have custom ones)
+      - ./cert.pem:/app/cert.pem:ro
+      - ./key.pem:/app/key.pem:ro
+      
+      # Configuration
+      - ./config.json:/app/config.json:ro
+      
+      # Logs (optional)
+      - ./logs:/app/logs
+    
+    # Network configuration
+    networks:
+      - guardianeye-network
+    
+    # Resource limits (adjust based on your needs)
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '1.0'
+          memory: 1G
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8080/api/v1/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  guardianeye-network:
+    driver: bridge
+
+volumes:
+  recordings:
+  known_faces:
+  registered_photos:

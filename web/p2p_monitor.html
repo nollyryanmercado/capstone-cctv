@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GuardianEye Monitor (P2P)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%);
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      min-height: 100dvh;
+      display: flex; flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+
+    h1 {
+      color: #00d4ff;
+      margin-bottom: 20px;
+      font-size: 28px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    button {
+      background: #00d4ff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 24px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #0a0e27;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    button:hover {
+      background: #00b8e6;
+      transform: translateY(-2px);
+    }
+
+    button:disabled {
+      background: #555;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .video-container {
+      position: relative;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      max-width: 1280px;
+      width: 100%;
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .status {
+      margin-top: 20px;
+      padding: 12px 20px;
+      background: rgba(26, 31, 58, 0.8);
+      border-radius: 8px;
+      font-size: 14px;
+    }
+
+    .status.connected {
+      color: #00d4ff;
+    }
+
+    .status.error {
+      color: #dc3545;
+    }
+
+    .info {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #888;
+      text-align: center;
+    }
+
+    .stats {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      max-width: 600px;
+    }
+
+    .stat-box {
+      background: rgba(26, 31, 58, 0.8);
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .stat-box .val {
+      font-size: 24px;
+      font-weight: 700;
+      color: #00d4ff;
+    }
+
+    .stat-box .key {
+      font-size: 11px;
+      color: #888;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+
+<h1>👁️ GuardianEye Monitor (P2P)</h1>
+
+<div class="controls">
+  <button id="connectBtn" onclick="connect()">Connect</button>
+  <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+</div>
+
+<div class="video-container">
+  <video id="remoteVideo" autoplay playsinline></video>
+  <canvas id="overlayCanvas"></canvas>
+</div>
+
+<div id="status" class="status">Ready to connect</div>
+
+<div class="stats">
+  <div class="stat-box">
+    <div class="val" id="stat-objects">0</div>
+    <div class="key">Objects</div>
+  </div>
+  <div class="stat-box">
+    <div class="val" id="stat-faces">0</div>
+    <div class="key">Faces</div>
+  </div>
+  <div class="stat-box">
+    <div class="val" id="stat-latency">—</div>
+    <div class="key">Latency</div>
+  </div>
+</div>
+
+<div class="info">
+  WebRTC Monitor • Direct peer-to-peer connection • Detection overlays
+</div>
+
+<script>
+let signalingWs = null;
+let detectionWs = null;
+let pc = null;
+const myId = 'monitor_' + Date.now();
+let cameraId = null;
+
+const remoteVideo = document.getElementById('remoteVideo');
+const overlayCanvas = document.getElementById('overlayCanvas');
+const overlayCtx = overlayCanvas.getContext('2d');
+const connectBtn = document.getElementById('connectBtn');
+const disconnectBtn = document.getElementById('disconnectBtn');
+const statusDiv = document.getElementById('status');
+
+let detectionData = null;
+let frameCapture = null;
+
+function setStatus(message, type = '') {
+  statusDiv.textContent = message;
+  statusDiv.className = 'status ' + type;
+}
+
+async function connect() {
+  try {
+    setStatus('Connecting to signaling server...', 'connected');
+    
+    // Connect to signaling server
+    const signalingUrl = window.location.protocol === 'https:' 
+      ? 'wss://' + window.location.host + '/api/v1/ws/webrtc-signaling'
+      : 'ws://' + window.location.host + '/api/v1/ws/webrtc-signaling';
+    signalingWs = new WebSocket(signalingUrl);
+    
+    signalingWs.onopen = () => {
+      console.log('Connected to signaling server');
+      // Register as monitor
+      signalingWs.send(JSON.stringify({
+        type: 'register',
+        id: myId,
+        clientType: 'monitor'
+      }));
+      setStatus('Waiting for camera...', 'connected');
+    };
+    
+    signalingWs.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+      
+      if (msg.type === 'peers') {
+        // Find camera peer
+        const cameras = msg.peers.filter(p => p.startsWith('camera_'));
+        if (cameras.length > 0 && !cameraId) {
+          cameraId = cameras[0];
+          console.log('Found camera:', cameraId);
+          setStatus('Camera found, establishing connection...', 'connected');
+        }
+      } else if (msg.type === 'offer') {
+        // Received offer from camera
+        await handleOffer(msg.from, msg.data);
+      } else if (msg.type === 'ice') {
+        // Received ICE candidate from camera
+        if (pc && msg.data.candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(msg.data.candidate));
+        }
+      }
+    };
+    
+    signalingWs.onerror = (error) => {
+      console.error('Signaling WebSocket error:', error);
+      setStatus('Signaling connection error', 'error');
+    };
+    
+    signalingWs.onclose = () => {
+      console.log('Signaling WebSocket closed');
+      setStatus('Disconnected from signaling server', 'error');
+    };
+    
+    // Connect to detection WebSocket (for overlays)
+    connectDetectionWebSocket();
+    
+    connectBtn.disabled = true;
+    disconnectBtn.disabled = false;
+    
+  } catch (error) {
+    console.error('Error connecting:', error);
+    setStatus('Error: ' + error.message, 'error');
+  }
+}
+
+async function handleOffer(fromId, offerData) {
+  console.log('Received offer from', fromId);
+  cameraId = fromId;
+  
+  // Create peer connection
+  pc = new RTCPeerConnection({
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' }
+    ]
+  });
+  
+  // Handle incoming tracks
+  pc.ontrack = (event) => {
+    console.log('Received track:', event.track.kind);
+    if (event.track.kind === 'video') {
+      remoteVideo.srcObject = event.streams[0];
+      setStatus('✓ Connected - Receiving video (P2P)', 'connected');
+      
+      // Start capturing frames for detection
+      startFrameCapture();
+    }
+  };
+  
+  // Handle ICE candidates
+  pc.onicecandidate = (event) => {
+    if (event.candidate && signalingWs && signalingWs.readyState === WebSocket.OPEN) {
+      signalingWs.send(JSON.stringify({
+        type: 'ice',
+        target: cameraId,
+        data: { candidate: event.candidate }
+      }));
+    }
+  };
+  
+  // Handle connection state
+  pc.onconnectionstatechange = () => {
+    console.log('Connection state:', pc.connectionState);
+    if (pc.connectionState === 'connected') {
+      setStatus('✓ Connected - P2P video streaming', 'connected');
+    } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      setStatus('Connection failed or closed', 'error');
+    }
+  };
+  
+  // Set remote description and create answer
+  await pc.setRemoteDescription(new RTCSessionDescription(offerData));
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  
+  // Send answer back to camera
+  signalingWs.send(JSON.stringify({
+    type: 'answer',
+    target: cameraId,
+    data: {
+      type: answer.type,
+      sdp: answer.sdp
+    }
+  }));
+  
+  console.log('Sent answer to', cameraId);
+}
+
+function connectDetectionWebSocket() {
+  const detectionUrl = (window.location.protocol === 'https:' ? 'wss://' : 'ws://') 
+    + window.location.host + '/api/v1/ws/recognition/' + myId + '?token=your-secret-token';
+  detectionWs = new WebSocket(detectionUrl);
+  
+  detectionWs.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    detectionData = data;
+    
+    // Update stats
+    document.getElementById('stat-objects').textContent = (data.tracked_objects || []).length;
+    document.getElementById('stat-faces').textContent = (data.faces || []).length;
+    document.getElementById('stat-latency').textContent = data.processing_time_ms ? data.processing_time_ms + 'ms' : '—';
+    
+    // Draw overlays
+    drawOverlays();
+  };
+}
+
+function startFrameCapture() {
+  // Capture frames from video and send to server for detection
+  frameCapture = setInterval(() => {
+    if (remoteVideo.readyState === remoteVideo.HAVE_ENOUGH_DATA) {
+      const canvas = document.createElement('canvas');
+      canvas.width = remoteVideo.videoWidth;
+      canvas.height = remoteVideo.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(remoteVideo, 0, 0);
+      
+      // Convert to JPEG and send to detection WebSocket every 3 seconds
+      canvas.toBlob((blob) => {
+        if (detectionWs && detectionWs.readyState === WebSocket.OPEN) {
+          blob.arrayBuffer().then(buffer => {
+            detectionWs.send(buffer);
+          });
+        }
+      }, 'image/jpeg', 0.8);
+    }
+  }, 3000);  // Every 3 seconds
+}
+
+function drawOverlays() {
+  if (!detectionData) return;
+  
+  // Match canvas size to video
+  overlayCanvas.width = remoteVideo.videoWidth;
+  overlayCanvas.height = remoteVideo.videoHeight;
+  
+  overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+  
+  // Draw tracked objects (cyan)
+  (detectionData.tracked_objects || []).forEach(obj => {
+    const bb = obj.bounding_box;
+    if (!bb) return;
+    
+    overlayCtx.strokeStyle = '#00FFFF';
+    overlayCtx.lineWidth = 2;
+    overlayCtx.strokeRect(bb.x, bb.y, bb.width, bb.height);
+    
+    // Label
+    let label = `Track #${obj.track_id}`;
+    if (obj.object_type) label += ` ${obj.object_type}`;
+    if (obj.activity) label += ` - ${obj.activity}`;
+    
+    overlayCtx.font = 'bold 14px Segoe UI';
+    const tw = overlayCtx.measureText(label).width + 10;
+    overlayCtx.fillStyle = '#00FFFF';
+    overlayCtx.fillRect(bb.x, bb.y - 22, tw, 20);
+    overlayCtx.fillStyle = '#000';
+    overlayCtx.fillText(label, bb.x + 5, bb.y - 6);
+  });
+  
+  // Draw faces (green/red)
+  (detectionData.faces || []).forEach(face => {
+    const bb = face.bounding_box;
+    if (!bb) return;
+    
+    const known = face.name && face.name !== 'Unknown';
+    const color = known ? '#00FF00' : '#FF0000';
+    
+    overlayCtx.strokeStyle = color;
+    overlayCtx.lineWidth = 2;
+    overlayCtx.strokeRect(bb.x, bb.y, bb.width, bb.height);
+    
+    // Label
+    const conf = Math.round((face.confidence || 0) * 100);
+    const label = `${face.name} ${conf}%`;
+    
+    overlayCtx.font = 'bold 14px Segoe UI';
+    const tw = overlayCtx.measureText(label).width + 10;
+    overlayCtx.fillStyle = color;
+    overlayCtx.fillRect(bb.x, bb.y - 22, tw, 20);
+    overlayCtx.fillStyle = '#FFF';
+    overlayCtx.fillText(label, bb.x + 5, bb.y - 6);
+  });
+}
+
+// Continuously redraw overlays to match video size
+setInterval(() => {
+  if (detectionData && remoteVideo.videoWidth > 0) {
+    drawOverlays();
+  }
+}, 100);
+
+function disconnect() {
+  // Stop frame capture
+  if (frameCapture) {
+    clearInterval(frameCapture);
+    frameCapture = null;
+  }
+  
+  // Close peer connection
+  if (pc) {
+    pc.close();
+    pc = null;
+  }
+  
+  // Close WebSockets
+  if (signalingWs) {
+    signalingWs.close();
+    signalingWs = null;
+  }
+  
+  if (detectionWs) {
+    detectionWs.close();
+    detectionWs = null;
+  }
+  
+  remoteVideo.srcObject = null;
+  overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+  
+  cameraId = null;
+  detectionData = null;
+  
+  connectBtn.disabled = false;
+  disconnectBtn.disabled = true;
+  setStatus('Disconnected', '');
+  
+  document.getElementById('stat-objects').textContent = '0';
+  document.getElementById('stat-faces').textContent = '0';
+  document.getElementById('stat-latency').textContent = '—';
+}
+</script>
+
+</body>
+</html>

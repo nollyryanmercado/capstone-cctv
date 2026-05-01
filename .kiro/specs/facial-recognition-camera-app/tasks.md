@@ -98,7 +98,7 @@ The implementation follows a sequential approach where foundational components a
   - Test end-to-end frame capture and compression flow
   - _Requirements: 2.1, 2.2, 6.3_
 
-- [~] 9. Checkpoint - Verify frame capture and compression performance
+- [ ] 9. Checkpoint - Verify frame capture and compression performance
   - Measure frame capture rate consistency
   - Verify compression reduces frame size appropriately
   - Ensure memory usage remains stable over time
@@ -106,7 +106,7 @@ The implementation follows a sequential approach where foundational components a
 
 ### Phase 3: API Service Foundation
 
-- [~] 10. Set up FastAPI project structure with Python 3.9+
+- [ ] 10. Set up FastAPI project structure with Python 3.9+
   - Initialize Python project with Poetry for dependency management
   - Install FastAPI, Uvicorn, face_recognition, Pillow, Pydantic
   - Create project directory structure (api/, services/, models/, middleware/)
@@ -129,7 +129,7 @@ The implementation follows a sequential approach where foundational components a
     - Test token format validation
     - _Requirements: 5.2_
 
-- [~] 12. Create FastAPI application with health check endpoint
+- [ ] 12. Create FastAPI application with health check endpoint
   - Initialize FastAPI application instance
   - Apply authentication middleware to all routes
   - Implement `GET /api/v1/health` endpoint returning service status
@@ -137,7 +137,7 @@ The implementation follows a sequential approach where foundational components a
   - Set up structured logging with JSON format
   - _Requirements: 5.1_
 
-- [~] 13. Create Pydantic models for request/response validation
+- [ ] 13. Create Pydantic models for request/response validation
   - Define `FaceLocationModel` with normalized coordinates (0-1 range)
   - Define `DetectedFaceModel` with location, identity, confidence, recognized fields
   - Define `RecognizeResponse` with faces list, processing time, face count
@@ -145,7 +145,7 @@ The implementation follows a sequential approach where foundational components a
   - Add field validation (confidence 0-1, coordinates 0-1)
   - _Requirements: 3.4, 9.4, 9.5_
 
-- [~] 14. Checkpoint - Verify API service starts and health check works
+- [ ] 14. Checkpoint - Verify API service starts and health check works
   - Start Uvicorn server and verify it listens on configured port
   - Test health check endpoint returns 200 OK
   - Verify authentication middleware rejects requests without token
@@ -194,7 +194,7 @@ The implementation follows a sequential approach where foundational components a
     - Test known faces database loading
     - _Requirements: 3.3, 9.2, 9.5, 10.4, 10.5_
 
-- [~] 17. Implement ModelManager for model loading and caching
+- [ ] 17. Implement ModelManager for model loading and caching
   - Create ModelManager singleton class
   - Implement lazy loading of dlib face recognition models
   - Cache models in memory for reuse across requests
@@ -202,14 +202,14 @@ The implementation follows a sequential approach where foundational components a
   - Handle model file missing errors with clear error messages
   - _Requirements: 3.3, 9.2_
 
-- [~] 18. Create known faces database structure
+- [ ] 18. Create known faces database structure
   - Create `known_faces/` directory for storing face encodings
   - Create sample face encodings (.npy files) for testing
   - Create `metadata.json` with face names and metadata
   - Document process for adding new known faces
   - _Requirements: 3.3, 9.2_
 
-- [~] 19. Checkpoint - Verify face detection and recognition accuracy
+- [ ] 19. Checkpoint - Verify face detection and recognition accuracy
   - Test face detection with various test images
   - Test face recognition with known faces (verify 95%+ accuracy)
   - Test recognition with unknown faces
@@ -276,7 +276,7 @@ The implementation follows a sequential approach where foundational components a
     - Test error handling for various HTTP status codes
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
 
-- [~] 22. Connect frame capture pipeline to API client
+- [ ] 22. Connect frame capture pipeline to API client
   - Wire FrameCaptureService output to ImageCompressionService
   - Wire ImageCompressionService output to RecognitionAPIClient
   - Implement async processing to avoid blocking UI
@@ -284,7 +284,7 @@ The implementation follows a sequential approach where foundational components a
   - Display connectivity error message when network is unavailable
   - _Requirements: 2.3, 2.4, 5.3_
 
-- [~] 23. Checkpoint - Verify end-to-end communication between app and API
+- [ ] 23. Checkpoint - Verify end-to-end communication between app and API
   - Test complete flow: capture → compress → send → receive → parse
   - Verify authentication works in real requests
   - Test network error handling
@@ -346,14 +346,14 @@ The implementation follows a sequential approach where foundational components a
     - Test recognition enable/disable toggle
     - _Requirements: 6.1, 6.2, 6.4, 6.5_
 
-- [~] 26. Integrate display component with recognition results
+- [ ] 26. Integrate display component with recognition results
   - Wire RecognitionAPIClient response to RecognitionDisplayComponent
   - Update display immediately when new results arrive
   - Clear display when no faces are detected
   - Handle rapid result updates without flickering
   - _Requirements: 4.1, 4.2, 4.5_
 
-- [~] 27. Checkpoint - Verify overlay rendering and result display
+- [ ] 27. Checkpoint - Verify overlay rendering and result display
   - Test bounding boxes appear correctly around faces
   - Test labels display correct names or "Unknown"
   - Verify display updates within 100ms
@@ -401,7 +401,7 @@ The implementation follows a sequential approach where foundational components a
     - Implement memory pressure monitoring
     - _Requirements: 6.3_
 
-- [~] 30. Implement error handling for API service
+- [ ] 30. Implement error handling for API service
   - Add error handling for model loading failures (return 503)
   - Handle out-of-memory errors with service restart
   - Return appropriate error responses for all failure scenarios
@@ -409,7 +409,7 @@ The implementation follows a sequential approach where foundational components a
   - Set up error metrics tracking for monitoring
   - _Requirements: 3.6, 7.2_
 
-- [~] 31. Checkpoint - Verify error handling and recovery
+- [ ] 31. Checkpoint - Verify error handling and recovery
   - Test camera permission denied scenario
   - Test network unavailable scenario
   - Test API unreachable scenario
@@ -449,8 +449,8 @@ The implementation follows a sequential approach where foundational components a
     - Test background/foreground transitions
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5_
 
-- [~] 33. Perform performance optimization
-  - [~] 33.1 Optimize mobile app performance
+- [ ] 33. Perform performance optimization
+  - [ ] 33.1 Optimize mobile app performance
     - Measure and optimize frame capture rate consistency
     - Monitor and reduce memory usage over time
     - Measure battery consumption during continuous use
@@ -458,7 +458,7 @@ The implementation follows a sequential approach where foundational components a
     - Profile and optimize UI rendering performance
     - _Requirements: 1.5, 2.5, 6.3_
   
-  - [~] 33.2 Optimize API service performance
+  - [ ] 33.2 Optimize API service performance
     - Load test API with 10+ concurrent requests
     - Measure and optimize response time (target < 2 seconds)
     - Monitor and optimize CPU and memory usage
@@ -466,15 +466,15 @@ The implementation follows a sequential approach where foundational components a
     - Verify horizontal scaling capability
     - _Requirements: 3.4, 9.1_
 
-- [~] 34. Set up monitoring and observability
-  - [~] 34.1 Implement mobile app metrics collection
+- [ ] 34. Set up monitoring and observability
+  - [ ] 34.1 Implement mobile app metrics collection
     - Track frame capture rate
     - Track API request success/failure rate
     - Track average response time
     - Track error frequency by type
     - _Requirements: 5.3, 7.4_
   
-  - [~] 34.2 Implement API service metrics and logging
+  - [ ] 34.2 Implement API service metrics and logging
     - Track request rate (requests per second)
     - Track response time (p50, p95, p99)
     - Track error rate by status code
@@ -483,15 +483,15 @@ The implementation follows a sequential approach where foundational components a
     - Configure alerts for high error rates and slow responses
     - _Requirements: 3.4, 7.4, 9.1_
 
-- [~] 35. Prepare deployment artifacts
-  - [~] 35.1 Build mobile app binaries
+- [ ] 35. Prepare deployment artifacts
+  - [ ] 35.1 Build mobile app binaries
     - Configure EAS Build for iOS and Android
     - Build iOS binary for TestFlight distribution
     - Build Android binary for Google Play Internal Testing
     - Test installed apps on physical devices
     - _Requirements: 8.1, 8.2_
   
-  - [~] 35.2 Containerize and deploy API service
+  - [ ] 35.2 Containerize and deploy API service
     - Create Dockerfile for API service
     - Build Docker image with all dependencies
     - Configure environment variables for production
@@ -500,7 +500,7 @@ The implementation follows a sequential approach where foundational components a
     - Set up monitoring and alerting
     - _Requirements: 9.1, 10.2_
 
-- [~] 36. Create deployment documentation
+- [ ] 36. Create deployment documentation
   - Document mobile app installation process
   - Document API service deployment process
   - Document configuration options for both components
@@ -508,7 +508,7 @@ The implementation follows a sequential approach where foundational components a
   - Create troubleshooting guide for common issues
   - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5_
 
-- [~] 37. Final checkpoint - Complete system validation
+- [ ] 37. Final checkpoint - Complete system validation
   - Verify all requirements are implemented and tested
   - Verify system works end-to-end on both iOS and Android
   - Verify API service handles production load

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audio Test</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 600px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #1a1a1a;
+      color: #eee;
+    }
+    h1 { color: #00d4ff; }
+    button {
+      background: #00d4ff;
+      color: #000;
+      border: none;
+      padding: 10px 20px;
+      margin: 10px 5px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:hover { background: #00b8e6; }
+    .status {
+      padding: 15px;
+      margin: 15px 0;
+      border-radius: 5px;
+      background: #2a2a2a;
+    }
+    .success { border-left: 4px solid #28a745; }
+    .error { border-left: 4px solid #dc3545; }
+    .info { border-left: 4px solid #00d4ff; }
+    video {
+      width: 100%;
+      max-width: 400px;
+      background: #000;
+      border-radius: 5px;
+      margin: 10px 0;
+    }
+    input[type="range"] {
+      width: 100%;
+      margin: 10px 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>🎤 Audio Test</h1>
+  <p>Test microphone and audio playback for WebRTC system.</p>
+
+  <div id="status" class="status info">
+    <strong>Status:</strong> Ready to test
+  </div>
+
+  <h2>Step 1: Test Microphone</h2>
+  <button onclick="testMicrophone()">🎤 Test Microphone</button>
+  <button onclick="stopTest()">⏹️ Stop</button>
+  <div id="mic-status"></div>
+  <video id="local-video" autoplay muted playsinline></video>
+
+  <h2>Step 2: Test Audio Playback</h2>
+  <button onclick="testPlayback()">🔊 Test Playback</button>
+  <div id="playback-status"></div>
+  <video id="playback-video" autoplay playsinline></video>
+  
+  <h3>Volume Control</h3>
+  <input type="range" id="volume" min="0" max="100" value="100" oninput="changeVolume(this.value)">
+  <span id="volume-label">100%</span>
+
+  <h2>Test Results</h2>
+  <div id="results"></div>
+
+  <script>
+    let stream = null;
+    let audioContext = null;
+    let analyser = null;
+    let microphone = null;
+
+    function updateStatus(message, type = 'info') {
+      const status = document.getElementById('status');
+      status.className = `status ${type}`;
+      status.innerHTML = `<strong>Status:</strong> ${message}`;
+    }
+
+    async function testMicrophone() {
+      try {
+        updateStatus('Requesting microphone access...', 'info');
+        
+        // Request audio and video
+        stream = await navigator.mediaDevices.getUserMedia({ 
+          audio: true, 
+          video: true 
+        });
+        
+        updateStatus('✅ Microphone access granted!', 'success');
+        
+        // Show local video
+        const video = document.getElementById('local-video');
+        video.srcObject = stream;
+        
+        // Analyze audio
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioContext.createAnalyser();
+        microphone = audioContext.createMediaStreamSource(stream);
+        microphone.connect(analyser);
+        analyser.fftSize = 256;
+        
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        
+        // Show audio level
+        const micStatus = document.getElementById('mic-status');
+        function updateLevel() {
+          if (!analyser) return;
+          
+          analyser.getByteFrequencyData(dataArray);
+          const average = dataArray.reduce((a, b) => a + b) / bufferLength;
+          const level = Math.round((average / 255) * 100);
+          
+          micStatus.innerHTML = `
+            <div style="margin-top:10px;">
+              <strong>Audio Level:</strong> ${level}%
+              <div style="background:#333;height:20px;border-radius:5px;overflow:hidden;margin-top:5px;">
+                <div style="background:#00d4ff;height:100%;width:${level}%;transition:width 0.1s;"></div>
+              </div>
+            </div>
+          `;
+          
+          requestAnimationFrame(updateLevel);
+        }
+        updateLevel();
+        
+        // Add to results
+        addResult('✅ Microphone test passed', 'success');
+        
+      } catch (error) {
+        updateStatus(`❌ Error: ${error.message}`, 'error');
+        addResult(`❌ Microphone test failed: ${error.message}`, 'error');
+      }
+    }
+
+    function testPlayback() {
+      if (!stream) {
+        updateStatus('❌ Please test microphone first!', 'error');
+        return;
+      }
+      
+      try {
+        updateStatus('Testing audio playback...', 'info');
+        
+        // Play back the audio (unmuted)
+        const playbackVideo = document.getElementById('playback-video');
+        playbackVideo.srcObject = stream;
+        playbackVideo.muted = false;
+        
+        updateStatus('✅ Audio playback active! You should hear yourself.', 'success');
+        addResult('✅ Audio playback test passed', 'success');
+        
+      } catch (error) {
+        updateStatus(`❌ Error: ${error.message}`, 'error');
+        addResult(`❌ Playback test failed: ${error.message}`, 'error');
+      }
+    }
+
+    function stopTest() {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      if (audioContext) {
+        audioContext.close();
+        audioContext = null;
+      }
+      
+      document.getElementById('local-video').srcObject = null;
+      document.getElementById('playback-video').srcObject = null;
+      document.getElementById('mic-status').innerHTML = '';
+      document.getElementById('playback-status').innerHTML = '';
+      
+      updateStatus('Test stopped', 'info');
+    }
+
+    function changeVolume(value) {
+      const video = document.getElementById('playback-video');
+      video.volume = value / 100;
+      document.getElementById('volume-label').textContent = value + '%';
+    }
+
+    function addResult(message, type) {
+      const results = document.getElementById('results');
+      const div = document.createElement('div');
+      div.className = `status ${type}`;
+      div.textContent = message;
+      results.appendChild(div);
+    }
+
+    // Check browser support
+    window.addEventListener('load', () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        updateStatus('❌ Your browser does not support getUserMedia', 'error');
+        addResult('❌ Browser not supported', 'error');
+      } else {
+        addResult('✅ Browser supports audio/video capture', 'success');
+      }
+      
+      if (!window.RTCPeerConnection) {
+        addResult('❌ Browser does not support WebRTC', 'error');
+      } else {
+        addResult('✅ Browser supports WebRTC', 'success');
+      }
+    });
+  </script>
+</body>
+</html>

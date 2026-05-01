@@ -47,9 +47,16 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         """Validate the Bearer token before passing the request downstream."""
-        # Skip authentication for exempt paths (e.g. health check)
-        if request.url.path in self._exempt_paths:
+        # Skip authentication for exempt paths (e.g. health check, websockets)
+        if any(request.url.path == p or request.url.path.startswith(p + '/') or request.url.path.startswith(p)
+               for p in self._exempt_paths):
             return await call_next(request)
+
+        # For WebSocket upgrades, also accept token via query param
+        if request.headers.get("upgrade", "").lower() == "websocket":
+            token = request.query_params.get("token", "")
+            if token and self._is_valid_token(token):
+                return await call_next(request)
 
         token = self._extract_bearer_token(request)
 

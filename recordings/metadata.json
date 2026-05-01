@@ -1,0 +1,78 @@
+{
+  "recordings": [
+    {
+      "filename": "cctv-recording-2026-04-26T08-12-13.webm",
+      "timestamp": "2026-04-26T16:12:14.414856",
+      "trigger": "auto",
+      "duration": 263.44226837158203,
+      "size": 27623924,
+      "persons": [],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T08-23-04.webm",
+      "timestamp": "2026-04-26T16:23:05.131224",
+      "trigger": "auto",
+      "duration": 197.93923377990723,
+      "size": 20755433,
+      "persons": [
+        "hhhhh"
+      ],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T08-54-27.webm",
+      "timestamp": "2026-04-26T16:54:27.467709",
+      "trigger": "auto",
+      "duration": 20.066146850585938,
+      "size": 2104088,
+      "persons": [],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T09-14-21.webm",
+      "timestamp": "2026-04-26T17:14:22.554015",
+      "trigger": "auto",
+      "duration": 60.254478454589844,
+      "size": 6318140,
+      "persons": [],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T09-17-23.webm",
+      "timestamp": "2026-04-26T17:17:29.054831",
+      "trigger": "auto",
+      "duration": 41.99624061584473,
+      "size": 4403625,
+      "persons": [],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T09-18-14.webm",
+      "timestamp": "2026-04-26T17:18:14.590880",
+      "trigger": "auto",
+      "duration": 7.861766815185547,
+      "size": 824366,
+      "persons": [],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T09-19-51.webm",
+      "timestamp": "2026-04-26T17:19:51.824753",
+      "trigger": "auto",
+      "duration": 133.1201457977295,
+      "size": 13958659,
+      "persons": [],
+      "viewed": true
+    },
+    {
+      "filename": "cctv-recording-2026-04-26T09-37-46.webm",
+      "timestamp": "2026-04-26T17:37:47.296481",
+      "trigger": "auto",
+      "duration": 75.87709426879883,
+      "size": 7956290,
+      "persons": [],
+      "viewed": true
+    }
+  ]
+}

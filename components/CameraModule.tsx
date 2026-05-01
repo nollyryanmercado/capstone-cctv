@@ -102,7 +102,7 @@ export const CameraModule: React.FC<CameraModuleProps> = ({
       
       // Wait a moment for the camera ref to be fully initialized
       setTimeout(() => {
-        onCameraReady?.(cameraRef);
+        onCameraReady?.(cameraRef as React.RefObject<CameraView>);
       }, 100);
       
     } catch (error) {

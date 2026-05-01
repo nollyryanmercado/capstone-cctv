@@ -1,0 +1,3 @@
+# This directory stores video recordings
+# Video files are excluded by .gitignore (large files)
+# Only metadata.json is tracked

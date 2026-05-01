@@ -1,33 +1,42 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useState, useRef, useEffect } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, TextInput, Alert, Dimensions } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, SafeAreaView, TextInput, Alert, Dimensions, Platform } from 'react-native';
+import { WebView } from 'react-native-webview';
+import * as Device from 'expo-device';
+import * as Notifications from 'expo-notifications';
 import { CameraView } from 'expo-camera';
 import { CameraModule } from './components/CameraModule';
+import { RealTimeCameraView } from './components/RealTimeCameraView';
 import { FaceBoundingBoxes } from './components/FaceBoundingBoxes';
+import { PoseStickman } from './components/PoseStickman';
 import { AppStateProvider } from './services/StateManager';
 import { RegistrationService } from './services/RegistrationService';
-import { RecognitionService, DetectedFace } from './services/RecognitionService';
+import { WebSocketStreamResult, StreamFace, StreamPose, StreamTrackedObject } from './services/WebSocketStreamService';
 import { UserManagementService } from './services/UserManagementService';
 import { UserManagementScreen } from './screens/UserManagementScreen';
-import type { CameraError } from './types/camera';
+import { WebRTCMonitorView } from './components/WebRTCMonitorView';
+import { notificationService } from './services/NotificationService';
+import { EventListenerService } from './services/EventListenerService';
 
 // Load config
 import config from './config.json';
 
-type Screen = 'home' | 'recognize' | 'register' | 'users';
+type Screen = 'home' | 'recognize' | 'register' | 'users' | 'monitor' | 'recordings';
 type CameraFacing = 'front' | 'back';
+type CameraSource = 'phone' | 'laptop';
 
 const registrationService = new RegistrationService(
   config.apiEndpoint,
   config.authToken
 );
 
-const recognitionService = new RecognitionService(
+const userManagementService = new UserManagementService(
   config.apiEndpoint,
   config.authToken
 );
 
-const userManagementService = new UserManagementService(
+// Initialize event listener for notifications
+const eventListener = new EventListenerService(
   config.apiEndpoint,
   config.authToken
 );
@@ -39,53 +48,110 @@ export default function App() {
   const [cameraFacing, setCameraFacing] = useState<CameraFacing>('front');
   const [personName, setPersonName] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
-  const [detectedFaces, setDetectedFaces] = useState<DetectedFace[]>([]);
+  const [streamFaces, setStreamFaces] = useState<StreamFace[]>([]);
+  const [streamTrackedObjects, setStreamTrackedObjects] = useState<StreamTrackedObject[]>([]);
+  const [streamPose, setStreamPose] = useState<StreamPose | null>(null);
   const [recognitionActive, setRecognitionActive] = useState(false);
-  const [lastSuccessfulFaces, setLastSuccessfulFaces] = useState<DetectedFace[]>([]);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const cameraRef = useRef<CameraView>(null);
-  const recognitionIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Get device name for display in monitor
+  const deviceName = Device.modelName || Device.deviceName || `${Platform.OS} Device`;
+
+  // Initialize notifications and event listener on app start
+  useEffect(() => {
+    initializeNotifications();
+    
+    // Cleanup on unmount
+    return () => {
+      eventListener.stop();
+    };
+  }, []);
+
+  // Initialize notification system
+  const initializeNotifications = async () => {
+    try {
+      // Initialize notification service
+      const success = await notificationService.initialize();
+      setNotificationsEnabled(success);
+      
+      if (success) {
+        console.log('Notifications initialized successfully');
+        
+        // Start event listener
+        await eventListener.start();
+        
+        // Show welcome notification
+        await notificationService.notifySystem(
+          'GuardianEye Active',
+          'Monitoring system connected - you\'ll receive alerts for detections and recordings'
+        );
+      } else {
+        console.warn('Notifications not available');
+      }
+    } catch (error) {
+      console.error('Failed to initialize notifications:', error);
+    }
+  };
+
+  // Handle notification when app is in foreground
+  useEffect(() => {
+    const subscription = Notifications.addNotificationReceivedListener(notification => {
+      console.log('Notification received:', notification);
+      
+      // You could show an in-app alert or update UI here
+      const { title, body } = notification.request.content;
+      
+      // Show alert for important notifications when app is active
+      if (notification.request.content.data?.type === 'detection') {
+        Alert.alert(title, body);
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  // Handle notification tap when app is in background
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener(response => {
+      console.log('Notification tapped:', response);
+      
+      const data = response.notification.request.content.data;
+      
+      // Navigate based on notification type
+      if (data?.type === 'recording') {
+        setCurrentScreen('recordings');
+      } else if (data?.type === 'detection') {
+        setCurrentScreen('monitor');
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
 
   // Start/stop recognition when entering/leaving recognition mode
   useEffect(() => {
     if (currentScreen === 'recognize') {
-      startRecognition();
+      setRecognitionActive(true);
     } else {
-      stopRecognition();
+      setRecognitionActive(false);
     }
-
-    return () => {
-      stopRecognition();
-    };
   }, [currentScreen]);
 
-  const startRecognition = () => {
-    if (recognitionIntervalRef.current) return;
-
-    setRecognitionActive(true);
+  const handleStreamResult = (result: WebSocketStreamResult) => {
+    // Debug logging to see what data we're receiving
+    console.log('WebSocket result received:', {
+      facesCount: result.faces.length,
+      poseAction: result.pose?.action,
+      message: result.message,
+      fps: result.fps
+    });
     
-    // Use real camera capture but with optimized settings to minimize flash
-    recognitionIntervalRef.current = setInterval(async () => {
-      if (cameraRef.current && !recognitionService.processing) {
-        const result = await recognitionService.recognizeFrame(cameraRef);
-        if (result && result.faces) {
-          setDetectedFaces(result.faces);
-          setLastSuccessfulFaces(result.faces);
-        } else {
-          // Keep last successful faces for continuity
-          setDetectedFaces(lastSuccessfulFaces);
-        }
-      }
-    }, 1500); // Faster updates for better tracking
-  };
-
-  const stopRecognition = () => {
-    if (recognitionIntervalRef.current) {
-      clearInterval(recognitionIntervalRef.current);
-      recognitionIntervalRef.current = null;
-    }
-    setRecognitionActive(false);
-    setDetectedFaces([]);
-    setLastSuccessfulFaces([]);
+    // Update faces and pose from WebSocket stream
+    setStreamFaces(result.faces);
+    setStreamTrackedObjects(result.tracked_objects || []);
+    setStreamPose(result.pose);
   };
   const handlePermissionGranted = () => {
     console.log('Camera permission granted');
@@ -97,19 +163,34 @@ export default function App() {
 
   const handleCameraReady = (ref: React.RefObject<CameraView>) => {
     console.log('Camera initialized and ready', ref);
-    if (ref && ref.current) {
-      cameraRef.current = ref.current;
-      console.log('Camera ref stored successfully');
-    } else {
-      console.warn('Camera ref is null or undefined');
+    try {
+      if (ref && ref.current) {
+        cameraRef.current = ref.current;
+        setCameraReady(true);
+        console.log('Camera ref stored successfully');
+      } else {
+        console.warn('Camera ref is null or undefined');
+        setCameraReady(false);
+      }
+    } catch (error) {
+      console.error('Error handling camera ready:', error);
+      setCameraReady(false);
     }
   };
 
   const handleCameraError = (error: CameraError) => {
     console.error('Camera error:', error);
+    setCameraReady(false);
+    // Stop recognition if camera has error
+    setRecognitionActive(false);
   };
 
   const toggleCamera = () => {
+    // Clear current data when switching cameras
+    setStreamFaces([]);
+    setStreamTrackedObjects([]);
+    setStreamPose(null);
+    setCameraReady(false);
     setCameraFacing(prev => prev === 'front' ? 'back' : 'front');
   };
 
@@ -122,7 +203,7 @@ export default function App() {
       return;
     }
 
-    if (!cameraRef.current) {
+    if (!cameraRef.current || !cameraReady) {
       Alert.alert('Camera Not Ready', 'Please wait for the camera to initialize');
       return;
     }
@@ -130,7 +211,9 @@ export default function App() {
     setIsRegistering(true);
 
     try {
-      const result = await registrationService.registerFace(cameraRef, personName);
+      // Create a non-null ref for the registration service
+      const nonNullCameraRef = { current: cameraRef.current };
+      const result = await registrationService.registerFace(nonNullCameraRef, personName);
 
       if (result && result.success) {
         Alert.alert(
@@ -169,36 +252,96 @@ export default function App() {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.homeContainer}>
-          <Text style={styles.title}>Facial Recognition</Text>
-          <Text style={styles.subtitle}>School POC Demo</Text>
+          {/* Brand Header */}
+          <View style={styles.brandHeader}>
+            <Text style={styles.brandIcon}>👁️</Text>
+            <Text style={styles.brandName}>GuardianEye</Text>
+            <Text style={styles.brandTagline}>Smart Surveillance System</Text>
+            
+            {/* Notification Status */}
+            <View style={styles.notificationStatus}>
+              <Text style={[styles.notificationIndicator, { color: notificationsEnabled ? '#28a745' : '#dc3545' }]}>
+                {notificationsEnabled ? '🔔' : '🔕'}
+              </Text>
+              <Text style={styles.notificationText}>
+                {notificationsEnabled ? 'Notifications Active' : 'Notifications Disabled'}
+              </Text>
+            </View>
+          </View>
 
           <View style={styles.menuContainer}>
+            <TouchableOpacity
+              style={[styles.menuButton, styles.menuButtonPrimary]}
+              onPress={() => setCurrentScreen('monitor')}
+            >
+              <View style={styles.menuButtonIcon}>
+                <Text style={styles.menuButtonIconText}>📺</Text>
+              </View>
+              <View style={styles.menuButtonContent}>
+                <Text style={styles.menuButtonText}>Monitor Feed</Text>
+                <Text style={styles.menuButtonSubtext}>View camera streams remotely</Text>
+              </View>
+            </TouchableOpacity>
+
             <TouchableOpacity
               style={styles.menuButton}
               onPress={() => setCurrentScreen('recognize')}
             >
-              <Text style={styles.menuButtonText}>🎥 Start Recognition</Text>
-              <Text style={styles.menuButtonSubtext}>Detect and recognize faces</Text>
+              <View style={styles.menuButtonIcon}>
+                <Text style={styles.menuButtonIconText}>📹</Text>
+              </View>
+              <View style={styles.menuButtonContent}>
+                <Text style={styles.menuButtonText}>Phone Camera</Text>
+                <Text style={styles.menuButtonSubtext}>Use this device as camera</Text>
+              </View>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.menuButton}
               onPress={() => setCurrentScreen('register')}
             >
-              <Text style={styles.menuButtonText}>➕ Register Face</Text>
-              <Text style={styles.menuButtonSubtext}>Add a new person</Text>
+              <View style={styles.menuButtonIcon}>
+                <Text style={styles.menuButtonIconText}>➕</Text>
+              </View>
+              <View style={styles.menuButtonContent}>
+                <Text style={styles.menuButtonText}>Register Face</Text>
+                <Text style={styles.menuButtonSubtext}>Add authorized person</Text>
+              </View>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.menuButton}
               onPress={() => setCurrentScreen('users')}
             >
-              <Text style={styles.menuButtonText}>👥 Manage Users</Text>
-              <Text style={styles.menuButtonSubtext}>View and delete registered users</Text>
+              <View style={styles.menuButtonIcon}>
+                <Text style={styles.menuButtonIconText}>👥</Text>
+              </View>
+              <View style={styles.menuButtonContent}>
+                <Text style={styles.menuButtonText}>Manage Users</Text>
+                <Text style={styles.menuButtonSubtext}>View & remove authorized users</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuButton}
+              onPress={() => {
+                // Open recordings manager in WebView
+                setCurrentScreen('recordings');
+              }}
+            >
+              <View style={styles.menuButtonIcon}>
+                <Text style={styles.menuButtonIconText}>📁</Text>
+              </View>
+              <View style={styles.menuButtonContent}>
+                <Text style={styles.menuButtonText}>View Recordings</Text>
+                <Text style={styles.menuButtonSubtext}>Browse saved recordings</Text>
+              </View>
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.footer}>Tap an option to begin</Text>
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>Powered by AI • Real-time Detection</Text>
+          </View>
         </View>
         <StatusBar style="light" />
       </SafeAreaView>
@@ -215,25 +358,148 @@ export default function App() {
     );
   }
 
+  // Recordings screen - view recordings manager
+  if (currentScreen === 'recordings') {
+    const recordingsUrl = config.recordingsUrl || 'http://localhost:8001/web/recordings-manager.html';
+    
+    return (
+      <View style={styles.container}>
+        <WebView
+          source={{ uri: recordingsUrl }}
+          style={styles.webview}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          mixedContentMode="always"
+          originWhitelist={['*']}
+        />
+        
+        {/* Top bar */}
+        <SafeAreaView style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => setCurrentScreen('home')}
+          >
+            <Text style={styles.backButtonText}>← Back</Text>
+          </TouchableOpacity>
+          
+          <Text style={styles.modeText}>Recordings</Text>
+          
+          <View style={styles.flipButton} />
+        </SafeAreaView>
+        
+        <StatusBar style="light" />
+      </View>
+    );
+  }
+
+  // Monitor screen - receive WebRTC streams
+  if (currentScreen === 'monitor') {
+    return (
+      <View style={styles.container}>
+        <WebRTCMonitorView
+          apiEndpoint={config.apiEndpoint}
+          authToken={config.authToken}
+          onStreamResult={handleStreamResult}
+          active={true}
+        />
+        
+        {/* Overlay with detection info */}
+        <View style={styles.monitorOverlay}>
+          <FaceBoundingBoxes
+            faces={streamFaces}
+            pose={streamPose || undefined}
+            cameraWidth={screenWidth}
+            cameraHeight={screenHeight}
+            isEnhanced={true}
+            trackedObjects={streamTrackedObjects}
+          />
+          <PoseStickman
+            pose={streamPose || undefined}
+            cameraWidth={screenWidth}
+            cameraHeight={screenHeight}
+          />
+        </View>
+        
+        {/* Top bar */}
+        <SafeAreaView style={styles.topBar}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => setCurrentScreen('home')}
+          >
+            <Text style={styles.backButtonText}>← Back</Text>
+          </TouchableOpacity>
+          
+          <Text style={styles.modeText}>Monitor Mode</Text>
+          
+          <View style={styles.flipButton} />
+        </SafeAreaView>
+        
+        {/* Bottom info */}
+        <View style={styles.bottomBar}>
+          <View style={styles.recognizeInfo}>
+            <Text style={styles.infoText}>
+              📡 Receiving Remote Stream
+            </Text>
+            <Text style={styles.infoText}>
+              Faces: {streamFaces.length} detected
+            </Text>
+            {streamPose && streamPose.action && streamPose.action !== 'No person detected' && (
+              <Text style={styles.infoText}>
+                🎯 {streamPose.action}
+              </Text>
+            )}
+          </View>
+        </View>
+        
+        <StatusBar style="light" />
+      </View>
+    );
+  }
+
   // Recognition or Registration screen with camera
   return (
     <AppStateProvider>
       <View style={styles.container}>
-        <CameraModule
-          facing={cameraFacing}
-          onPermissionGranted={handlePermissionGranted}
-          onPermissionDenied={handlePermissionDenied}
-          onCameraReady={handleCameraReady}
-          onCameraError={handleCameraError}
-        />
-
-        {/* Face bounding boxes overlay (only in recognition mode) */}
-        {currentScreen === 'recognize' && (
-          <FaceBoundingBoxes
-            faces={detectedFaces}
-            cameraWidth={screenWidth}
-            cameraHeight={screenHeight}
+        {currentScreen === 'recognize' ? (
+          // Real-time video processing mode
+          <RealTimeCameraView
+            facing={cameraFacing}
+            onStreamResult={handleStreamResult}
+            onCameraReady={handleCameraReady}
+            apiEndpoint={config.apiEndpoint}
+            authToken={config.authToken}
+            active={recognitionActive}
+            usePhoneCamera={true}
+            deviceName={deviceName}
           />
+        ) : (
+          // Traditional camera module for registration
+          <CameraModule
+            facing={cameraFacing}
+            onPermissionGranted={handlePermissionGranted}
+            onPermissionDenied={handlePermissionDenied}
+            onCameraReady={handleCameraReady}
+            onCameraError={handleCameraError}
+          />
+        )}
+
+        {/* Real-time face bounding boxes overlay */}
+        {currentScreen === 'recognize' && (
+          <>
+            <FaceBoundingBoxes
+              faces={streamFaces}
+              pose={streamPose || undefined}
+              cameraWidth={screenWidth}
+              cameraHeight={screenHeight}
+              isEnhanced={true}
+              trackedObjects={streamTrackedObjects}
+            />
+            <PoseStickman
+              pose={streamPose || undefined}
+              cameraWidth={screenWidth}
+              cameraHeight={screenHeight}
+            />
+          </>
         )}
 
         {/* Top bar with controls */}
@@ -287,14 +553,22 @@ export default function App() {
           {currentScreen === 'recognize' && (
             <View style={styles.recognizeInfo}>
               <Text style={styles.infoText}>
+                📡 Receiving Laptop Stream
+              </Text>
+              <Text style={styles.infoText}>
                 Camera: {cameraFacing === 'front' ? 'Front' : 'Back'}
               </Text>
               <Text style={styles.infoText}>
-                Recognition: {recognitionActive ? 'Active' : 'Inactive'}
+                Mode: {recognitionActive ? 'Laptop Camera Stream' : 'Inactive'}
               </Text>
               <Text style={styles.infoText}>
-                Faces detected: {detectedFaces.length}
+                Faces: {streamFaces.length} detected
               </Text>
+              {streamPose && streamPose.action && streamPose.action !== 'No person detected' && (
+                <Text style={styles.infoText}>
+                  🎯 {streamPose.action}
+                </Text>
+              )}
             </View>
           )}
         </View>
@@ -308,14 +582,111 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#0a0e27',
   },
   homeContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#0a0e27',
+  },
+  brandHeader: {
+    alignItems: 'center',
+    marginBottom: 48,
+  },
+  brandIcon: {
+    fontSize: 64,
+    marginBottom: 12,
+  },
+  brandName: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#00d4ff',
+    marginBottom: 8,
+    letterSpacing: 1,
+  },
+  brandTagline: {
+    fontSize: 14,
+    color: '#7a8ba0',
+    letterSpacing: 2,
+    textTransform: 'uppercase',
+  },
+  notificationStatus: {
+    alignItems: 'center',
+    marginTop: 16,
+    padding: 12,
+    backgroundColor: 'rgba(26, 31, 58, 0.6)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 212, 255, 0.2)',
+  },
+  notificationIndicator: {
+    fontSize: 24,
+    marginBottom: 4,
+  },
+  notificationText: {
+    fontSize: 12,
+    color: '#7a8ba0',
+    fontWeight: '600',
+  },
+  menuContainer: {
+    width: '100%',
+    maxWidth: 400,
+    gap: 16,
+  },
+  menuButton: {
+    backgroundColor: '#1a1f3a',
+    padding: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#2a3150',
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  menuButtonPrimary: {
+    backgroundColor: '#1a2f4a',
+    borderColor: '#00d4ff',
+    borderWidth: 2,
+  },
+  menuButtonIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#2a3150',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  menuButtonIconText: {
+    fontSize: 28,
+  },
+  menuButtonContent: {
+    flex: 1,
+  },
+  menuButtonText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#fff',
+    marginBottom: 4,
+  },
+  menuButtonSubtext: {
+    fontSize: 13,
+    color: '#7a8ba0',
+  },
+  footer: {
+    marginTop: 48,
+    alignItems: 'center',
+  },
+  footerText: {
+    fontSize: 12,
+    color: '#4a5568',
+    letterSpacing: 1,
   },
   title: {
     fontSize: 32,
@@ -328,33 +699,6 @@ const styles = StyleSheet.create({
     color: '#888',
     marginBottom: 48,
   },
-  menuContainer: {
-    width: '100%',
-    maxWidth: 400,
-    gap: 16,
-  },
-  menuButton: {
-    backgroundColor: '#2a2a2a',
-    padding: 24,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
-  },
-  menuButtonText: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: '#fff',
-    marginBottom: 8,
-  },
-  menuButtonSubtext: {
-    fontSize: 14,
-    color: '#888',
-  },
-  footer: {
-    marginTop: 48,
-    fontSize: 14,
-    color: '#666',
-  },
   topBar: {
     position: 'absolute',
     top: 0,
@@ -365,24 +709,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: 'rgba(10, 14, 39, 0.95)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0, 212, 255, 0.3)',
     zIndex: 10,
   },
   backButton: {
     padding: 8,
+    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+    borderRadius: 8,
   },
   backButtonText: {
-    color: '#fff',
+    color: '#00d4ff',
     fontSize: 16,
     fontWeight: '600',
   },
   modeText: {
-    color: '#fff',
+    color: '#00d4ff',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   flipButton: {
     padding: 8,
+    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+    borderRadius: 8,
   },
   flipButtonText: {
     fontSize: 24,
@@ -393,7 +744,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     padding: 24,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: 'rgba(10, 14, 39, 0.95)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0, 212, 255, 0.3)',
     zIndex: 10,
   },
   registerControls: {
@@ -401,41 +754,66 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     width: '100%',
-    backgroundColor: '#2a2a2a',
+    backgroundColor: '#1a1f3a',
     color: '#fff',
     fontSize: 16,
     padding: 16,
-    borderRadius: 8,
+    borderRadius: 12,
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
+    borderWidth: 2,
+    borderColor: '#00d4ff',
   },
   instructionText: {
-    color: '#fff',
+    color: '#00d4ff',
     fontSize: 16,
     marginBottom: 16,
     textAlign: 'center',
+    fontWeight: '500',
   },
   captureButton: {
-    backgroundColor: '#4CAF50',
+    backgroundColor: '#00d4ff',
     paddingVertical: 16,
     paddingHorizontal: 48,
-    borderRadius: 8,
+    borderRadius: 12,
+    shadowColor: '#00d4ff',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
+    elevation: 5,
   },
   captureButtonDisabled: {
-    backgroundColor: '#666',
+    backgroundColor: '#4a5568',
+    shadowOpacity: 0,
   },
   captureButtonText: {
-    color: '#fff',
+    color: '#0a0e27',
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   recognizeInfo: {
     alignItems: 'center',
+    backgroundColor: 'rgba(0, 212, 255, 0.1)',
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 212, 255, 0.3)',
   },
   infoText: {
-    color: '#fff',
+    color: '#00d4ff',
     fontSize: 14,
     marginBottom: 4,
+    fontWeight: '500',
+  },
+  monitorOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    pointerEvents: 'none',
+  },
+  webview: {
+    flex: 1,
+    backgroundColor: '#000',
   },
 });

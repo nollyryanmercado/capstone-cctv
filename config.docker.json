@@ -1,0 +1,14 @@
+{
+  "apiEndpoint": "http://localhost:8080",
+  "cameraUrl": "https://localhost:8000/web/",
+  "monitorUrl": "http://localhost:8001/web/monitor.html",
+  "recordingsUrl": "http://localhost:8001/web/recordings-manager.html",
+  "authToken": "your-secret-token",
+  "frameRate": 5,
+  "compressionQuality": 0.7,
+  "recognitionEnabled": true,
+  "requestTimeout": 5000,
+  "maxRetries": 2,
+  "muteCameraSound": true,
+  "_comment": "For Docker deployment, replace 'localhost' with your server's IP address or domain name"
+}

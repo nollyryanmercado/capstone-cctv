@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CCTV Recordings Viewer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%);
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    #header {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    h1 {
+      font-size: 32px;
+      color: #00d4ff;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      color: #888;
+      font-size: 14px;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    .info-box {
+      background: rgba(26, 31, 58, 0.6);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+      backdrop-filter: blur(10px);
+    }
+
+    .info-box h2 {
+      font-size: 18px;
+      color: #00d4ff;
+      margin-bottom: 15px;
+    }
+
+    .info-box p {
+      margin-bottom: 10px;
+      line-height: 1.6;
+    }
+
+    .path {
+      background: #222;
+      padding: 10px;
+      border-radius: 6px;
+      font-family: monospace;
+      color: #00d4ff;
+      margin: 10px 0;
+    }
+
+    .instructions {
+      background: rgba(40, 167, 69, 0.1);
+      border-left: 3px solid #28a745;
+      padding: 15px;
+      border-radius: 6px;
+      margin: 15px 0;
+    }
+
+    .instructions h3 {
+      color: #28a745;
+      font-size: 16px;
+      margin-bottom: 10px;
+    }
+
+    .instructions ol {
+      margin-left: 20px;
+    }
+
+    .instructions li {
+      margin-bottom: 8px;
+    }
+
+    .player-section {
+      background: rgba(26, 31, 58, 0.6);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    .player-section h2 {
+      font-size: 18px;
+      color: #00d4ff;
+      margin-bottom: 15px;
+    }
+
+    #drop-zone {
+      border: 2px dashed #00d4ff;
+      border-radius: 12px;
+      padding: 40px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+      background: rgba(0, 212, 255, 0.05);
+    }
+
+    #drop-zone:hover {
+      background: rgba(0, 212, 255, 0.1);
+      border-color: #00b8e6;
+    }
+
+    #drop-zone.dragover {
+      background: rgba(0, 212, 255, 0.2);
+      border-color: #00ff00;
+    }
+
+    .drop-icon {
+      font-size: 48px;
+      margin-bottom: 15px;
+    }
+
+    .drop-text {
+      font-size: 18px;
+      color: #00d4ff;
+      margin-bottom: 10px;
+    }
+
+    .drop-hint {
+      font-size: 14px;
+      color: #888;
+    }
+
+    #video-player {
+      width: 100%;
+      max-width: 800px;
+      margin: 20px auto;
+      display: none;
+      border-radius: 8px;
+      background: #000;
+    }
+
+    #file-info {
+      margin-top: 15px;
+      padding: 15px;
+      background: #222;
+      border-radius: 6px;
+      display: none;
+    }
+
+    .file-detail {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    .file-detail .label {
+      color: #888;
+    }
+
+    .file-detail .value {
+      color: #00d4ff;
+      font-family: monospace;
+    }
+
+    button {
+      background: #00d4ff;
+      color: #0a0e27;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.2s;
+      margin: 5px;
+    }
+
+    button:hover {
+      background: #00b8e6;
+    }
+
+    button.secondary {
+      background: #2a3150;
+      color: #eee;
+    }
+
+    button.secondary:hover {
+      background: #3a4160;
+    }
+
+    .controls {
+      text-align: center;
+      margin-top: 15px;
+    }
+
+    .back-link {
+      display: inline-block;
+      margin-top: 20px;
+      color: #00d4ff;
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    .back-link:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="header">
+      <h1>📹 CCTV Recordings Viewer</h1>
+      <p class="subtitle">View and play your recorded CCTV footage</p>
+    </div>
+
+    <div class="info-box">
+      <h2>📁 Where are my recordings?</h2>
+      <p>Recordings are automatically saved to your browser's Downloads folder:</p>
+      
+      <div class="path">
+        <strong>Windows:</strong> C:\Users\[YourName]\Downloads\<br>
+        <strong>Mac:</strong> ~/Downloads/<br>
+        <strong>Linux:</strong> ~/Downloads/
+      </div>
+
+      <p>Look for files named: <code style="color:#00d4ff;">cctv-recording-YYYY-MM-DD...</code></p>
+    </div>
+
+    <div class="info-box">
+      <h2>🎬 How to play recordings</h2>
+      
+      <div class="instructions">
+        <h3>Method 1: Default Player</h3>
+        <ol>
+          <li>Navigate to your Downloads folder</li>
+          <li>Double-click the recording file</li>
+          <li>It will open in your default video player</li>
+        </ol>
+      </div>
+
+      <div class="instructions">
+        <h3>Method 2: VLC Media Player (Recommended)</h3>
+        <ol>
+          <li>Download VLC from <a href="https://www.videolan.org/" target="_blank" style="color:#00d4ff;">videolan.org</a></li>
+          <li>Right-click the recording file</li>
+          <li>Select "Open with VLC Media Player"</li>
+        </ol>
+      </div>
+
+      <div class="instructions">
+        <h3>Method 3: Browser (This Page)</h3>
+        <ol>
+          <li>Drag and drop your recording file below</li>
+          <li>Or click the drop zone to select a file</li>
+          <li>The video will play in your browser</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="player-section">
+      <h2>🎥 Play Recording in Browser</h2>
+      
+      <div id="drop-zone">
+        <div class="drop-icon">📁</div>
+        <div class="drop-text">Drag & Drop Recording Here</div>
+        <div class="drop-hint">or click to select file</div>
+      </div>
+
+      <input type="file" id="file-input" accept="video/webm,video/*" style="display:none;">
+
+      <video id="video-player" controls></video>
+
+      <div id="file-info">
+        <div class="file-detail">
+          <span class="label">Filename:</span>
+          <span class="value" id="file-name">-</span>
+        </div>
+        <div class="file-detail">
+          <span class="label">Size:</span>
+          <span class="value" id="file-size">-</span>
+        </div>
+        <div class="file-detail">
+          <span class="label">Type:</span>
+          <span class="value" id="file-type">-</span>
+        </div>
+        <div class="file-detail">
+          <span class="label">Duration:</span>
+          <span class="value" id="file-duration">-</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button onclick="clearVideo()" class="secondary">Clear</button>
+        <button onclick="downloadVideo()" id="download-btn" style="display:none;">💾 Download</button>
+      </div>
+    </div>
+
+    <div style="text-align:center;">
+      <a href="monitor.html" class="back-link">← Back to Monitor</a>
+    </div>
+  </div>
+
+  <script>
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const videoPlayer = document.getElementById('video-player');
+    const fileInfo = document.getElementById('file-info');
+    let currentFile = null;
+
+    // Click to select file
+    dropZone.addEventListener('click', () => {
+      fileInput.click();
+    });
+
+    // File selected via input
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length > 0) {
+        handleFile(e.target.files[0]);
+      }
+    });
+
+    // Drag and drop
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      
+      if (e.dataTransfer.files.length > 0) {
+        handleFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    function handleFile(file) {
+      currentFile = file;
+      
+      // Create URL for video
+      const url = URL.createObjectURL(file);
+      videoPlayer.src = url;
+      videoPlayer.style.display = 'block';
+      fileInfo.style.display = 'block';
+      document.getElementById('download-btn').style.display = 'inline-block';
+      
+      // Update file info
+      document.getElementById('file-name').textContent = file.name;
+      document.getElementById('file-size').textContent = formatFileSize(file.size);
+      document.getElementById('file-type').textContent = file.type || 'video/webm';
+      
+      // Get duration when metadata loads
+      videoPlayer.onloadedmetadata = () => {
+        const duration = formatDuration(videoPlayer.duration);
+        document.getElementById('file-duration').textContent = duration;
+      };
+      
+      // Auto-play
+      videoPlayer.play();
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
+      if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    }
+
+    function formatDuration(seconds) {
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const secs = Math.floor(seconds % 60);
+      
+      if (hours > 0) {
+        return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+      }
+      return `${minutes}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    function clearVideo() {
+      videoPlayer.pause();
+      videoPlayer.src = '';
+      videoPlayer.style.display = 'none';
+      fileInfo.style.display = 'none';
+      document.getElementById('download-btn').style.display = 'none';
+      currentFile = null;
+      fileInput.value = '';
+    }
+
+    function downloadVideo() {
+      if (!currentFile) return;
+      
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(currentFile);
+      a.download = currentFile.name;
+      a.click();
+    }
+  </script>
+</body>
+</html>

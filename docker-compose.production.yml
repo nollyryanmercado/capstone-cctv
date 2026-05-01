@@ -1,0 +1,168 @@
+version: '3.8'
+
+# Production Docker Compose Configuration
+# Includes monitoring, logging, and high availability features
+
+services:
+  # GuardianEye CCTV Backend Service
+  guardianeye-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.production
+    image: guardianeye:latest
+    container_name: guardianeye-api
+    restart: always
+    
+    # Environment variables
+    environment:
+      - AUTH_TOKEN=${AUTH_TOKEN}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - PYTHONUNBUFFERED=1
+    
+    # Port mappings
+    ports:
+      - "8080:8080"
+      - "8000:8000"
+      - "8001:8001"
+    
+    # Volume mappings
+    volumes:
+      # Data persistence
+      - recordings:/app/recordings
+      - known_faces:/app/api/known_faces
+      - registered_photos:/app/api/registered_photos
+      
+      # Configuration (read-only)
+      - ./config.json:/app/config.json:ro
+      
+      # SSL certificates (read-only)
+      - ./cert.pem:/app/cert.pem:ro
+      - ./key.pem:/app/key.pem:ro
+      
+      # Logs
+      - logs:/app/logs
+    
+    # Network configuration
+    networks:
+      - guardianeye-network
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '1.0'
+          memory: 1G
+      
+      # Restart policy
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    # Security options
+    security_opt:
+      - no-new-privileges:true
+    
+    # Read-only root filesystem (except mounted volumes)
+    # read_only: true
+    
+    # Temporary filesystem for /tmp
+    tmpfs:
+      - /tmp
+
+  # Optional: Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: guardianeye-nginx
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    networks:
+      - guardianeye-network
+    depends_on:
+      - guardianeye-api
+    profiles:
+      - with-nginx
+
+  # Optional: Prometheus Monitoring
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: guardianeye-prometheus
+    restart: always
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - guardianeye-network
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    profiles:
+      - monitoring
+
+  # Optional: Grafana Dashboard
+  grafana:
+    image: grafana/grafana:latest
+    container_name: guardianeye-grafana
+    restart: always
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    networks:
+      - guardianeye-network
+    depends_on:
+      - prometheus
+    profiles:
+      - monitoring
+
+networks:
+  guardianeye-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+volumes:
+  recordings:
+    driver: local
+  known_faces:
+    driver: local
+  registered_photos:
+    driver: local
+  logs:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local

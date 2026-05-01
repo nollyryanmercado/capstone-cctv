@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Face Recognition — Web Client</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111;
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* ── Top bar ── */
+    #topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      background: #1a1a1a;
+      border-bottom: 1px solid #333;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    #topbar h1 { font-size: 16px; font-weight: 600; flex: 1; white-space: nowrap; }
+
+    select, input, button {
+      background: #2a2a2a;
+      color: #eee;
+      border: 1px solid #444;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #3a3a3a; }
+    button.primary { background: #1e7e34; border-color: #28a745; }
+    button.primary:hover { background: #28a745; }
+    button.danger  { background: #7e1e1e; border-color: #a72828; }
+    button.danger:hover  { background: #a72828; }
+
+    #status-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #555; flex-shrink: 0;
+    }
+    #status-dot.connected    { background: #28a745; }
+    #status-dot.connecting   { background: #ffc107; }
+    #status-dot.disconnected { background: #dc3545; }
+
+    #status-label { font-size: 12px; color: #aaa; white-space: nowrap; }
+
+    /* ── Main area ── */
+    #main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* ── Camera / canvas ── */
+    #camera-wrap {
+      position: relative;
+      flex: 1;
+      background: #000;
+      overflow: hidden;
+    }
+    #video {
+      position: absolute;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* mirror for front cam */
+    }
+    #overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+
+    /* ── Side panel ── */
+    #panel {
+      width: 260px;
+      background: #1a1a1a;
+      border-left: 1px solid #333;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+    @media (max-width: 600px) {
+      #panel { display: none; }
+    }
+
+    .section {
+      padding: 14px;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    .section h2 { font-size: 12px; text-transform: uppercase; color: #888; margin-bottom: 10px; letter-spacing: .5px; }
+
+    .stat-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+    .stat-val  { color: #00bfff; font-weight: 600; }
+
+    #face-list { font-size: 12px; }
+    .face-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 8px; border-radius: 4px; margin-bottom: 4px;
+    }
+    .face-item.known   { background: rgba(40,167,69,.2);  border: 1px solid #28a745; }
+    .face-item.unknown { background: rgba(220,53,69,.2);  border: 1px solid #dc3545; }
+    .face-name  { font-weight: 600; }
+    .face-conf  { color: #aaa; }
+
+    #action-box {
+      font-size: 13px; color: #00bfff;
+      background: rgba(0,191,255,.08);
+      border: 1px solid rgba(0,191,255,.3);
+      border-radius: 6px; padding: 8px 10px;
+      min-height: 36px;
+    }
+
+    /* ── Config section ── */
+    .cfg-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .cfg-row label { font-size: 11px; color: #888; }
+    .cfg-row input  { width: 100%; }
+
+    /* ── Log ── */
+    #log {
+      flex: 1;
+      font-size: 11px;
+      color: #666;
+      padding: 10px 14px;
+      overflow-y: auto;
+      font-family: monospace;
+    }
+    #log p { margin-bottom: 2px; }
+    #log p.err { color: #dc3545; }
+    #log p.ok  { color: #28a745; }
+    #log p.warn { color: #ffc107; }
+  </style>
+</head>
+<body>
+
+<!-- ── Top bar ── -->
+<div id="topbar">
+  <h1>🎥 Face Recognition</h1>
+
+  <select id="cam-select" title="Camera source"></select>
+  <button id="btn-start" class="primary" onclick="startCamera()">Start Camera</button>
+  <button id="btn-stop"  class="danger"  onclick="stopCamera()" style="display:none">Stop</button>
+
+  <div id="status-dot" class="disconnected"></div>
+  <span id="status-label">Disconnected</span>
+</div>
+
+<!-- ── Main ── -->
+<div id="main">
+
+  <!-- Camera feed + canvas overlay -->
+  <div id="camera-wrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <!-- Side panel -->
+  <div id="panel">
+
+    <div class="section">
+      <h2>Connection</h2>
+      <div class="stat-row"><span>Status</span> <span class="stat-val" id="s-status">Disconnected</span></div>
+      <div class="stat-row"><span>Client ID</span> <span class="stat-val" id="s-client" style="font-size:10px">—</span></div>
+    </div>
+
+    <div class="section">
+      <h2>Settings</h2>
+      <div class="cfg-row">
+        <label>API Endpoint</label>
+        <input id="cfg-endpoint" type="text" />
+      </div>
+      <div class="cfg-row">
+        <label>Auth Token</label>
+        <input id="cfg-token" type="text" value="your-secret-token" />
+      </div>
+      <div class="cfg-row">
+        <label>Mirror video</label>
+        <select id="cfg-mirror">
+          <option value="1">On (front cam)</option>
+          <option value="0">Off (USB / back cam)</option>
+        </select>
+      </div>
+      <button onclick="applySettings()" style="width:100%">Apply</button>
+    </div>
+
+    <div id="log"></div>
+  </div>
+</div>
+
+<!-- Hidden canvas for frame capture -->
+<canvas id="capture" style="display:none"></canvas>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let ws          = null;
+let stream      = null;
+let frameTimer  = null;
+let framesSent  = 0;
+let mirror      = true;
+
+const video    = document.getElementById('video');
+const overlay  = document.getElementById('overlay');
+const capture  = document.getElementById('capture');
+const ctx      = overlay.getContext('2d');
+const capCtx   = capture.getContext('2d');
+
+// ── Logging ────────────────────────────────────────────────────────────────
+function log(msg, type = '') {
+  const el = document.getElementById('log');
+  const p  = document.createElement('p');
+  if (type) p.className = type;
+  p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  el.prepend(p);
+  if (el.children.length > 80) el.lastChild.remove();
+}
+
+// ── Camera enumeration ─────────────────────────────────────────────────────
+async function enumerateCameras() {
+  const sel = document.getElementById('cam-select');
+  sel.innerHTML = '';
+  try {
+    // Need a temporary permission grant to get labels
+    const tmp = await navigator.mediaDevices.getUserMedia({ video: true });
+    tmp.getTracks().forEach(t => t.stop());
+
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams    = devices.filter(d => d.kind === 'videoinput');
+    cams.forEach((d, i) => {
+      const opt   = document.createElement('option');
+      opt.value   = d.deviceId;
+      opt.text    = d.label || `Camera ${i + 1}`;
+      sel.appendChild(opt);
+    });
+    log(`Found ${cams.length} camera(s)`, 'ok');
+  } catch (e) {
+    log('Camera enumeration failed: ' + e.message, 'err');
+  }
+}
+
+// ── Start camera ───────────────────────────────────────────────────────────
+async function startCamera() {
+  stopCamera();
+
+  const deviceId = document.getElementById('cam-select').value;
+  const constraints = {
+    video: deviceId
+      ? { deviceId: { exact: deviceId }, width: 640, height: 480 }
+      : { width: 640, height: 480 },
+    audio: true  // Enable audio capture
+  };
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = stream;
+    await video.play();
+
+    document.getElementById('btn-start').style.display = 'none';
+    document.getElementById('btn-stop').style.display  = '';
+
+    log('Camera started', 'ok');
+    connectWebSocket();
+  } catch (e) {
+    log('Camera error: ' + e.message, 'err');
+  }
+}
+
+// ── Stop camera ────────────────────────────────────────────────────────────
+function stopCamera() {
+  if (ws) { ws.close(1000); ws = null; }
+  
+  // Close all peer connections
+  for (const [peerId, pc] of peerConnections.entries()) {
+    pc.close();
+  }
+  peerConnections.clear();
+  
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+
+  video.srcObject = null;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+  document.getElementById('btn-start').style.display = '';
+  document.getElementById('btn-stop').style.display  = 'none';
+
+  setStatus('disconnected', 'Disconnected');
+  log('Camera stopped');
+}
+
+// ── WebRTC P2P ────────────────────────────────────────────────────────────
+// Support multiple monitors with a Map of peer connections
+const peerConnections = new Map(); // Map<peerId, RTCPeerConnection>
+const clientId = 'camera-' + Math.random().toString(36).substr(2, 9);
+
+function connectWebSocket() {
+  const endpoint = document.getElementById('cfg-endpoint').value.trim();
+  const token    = document.getElementById('cfg-token').value.trim();
+  const wsProto  = endpoint.startsWith('https') ? 'wss' : 'ws';
+  const base     = endpoint.replace(/^https?/, wsProto);
+
+  setStatus('connecting', 'Connecting…');
+  log('Setting up WebRTC P2P (multi-monitor support)...');
+
+  // Connect to signaling server
+  ws = new WebSocket(`${base}/api/v1/ws/webrtc-signaling`);
+  
+  ws.onopen = () => {
+    log('Signaling connected', 'ok');
+    
+    // Register as camera
+    ws.send(JSON.stringify({
+      type: 'register',
+      id: clientId,
+      clientType: 'camera'
+    }));
+    log('Registered as camera');
+  };
+
+  ws.onmessage = async (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      
+      if (msg.type === 'peers') {
+        // List of available peers
+        const monitors = msg.peers.filter(p => p.startsWith('monitor-'));
+        log(`Found ${monitors.length} monitor(s)`);
+        
+        // Connect to all monitors that we're not already connected to
+        for (const monitorId of monitors) {
+          if (!peerConnections.has(monitorId)) {
+            log(`New monitor detected: ${monitorId}`);
+            // Don't auto-connect, wait for monitor to send offer
+          }
+        }
+        
+        // Clean up connections to monitors that disconnected
+        for (const [peerId, pc] of peerConnections.entries()) {
+          if (!monitors.includes(peerId) && !peerId.startsWith('monitor-')) {
+            log(`Monitor ${peerId} disconnected, cleaning up`);
+            pc.close();
+            peerConnections.delete(peerId);
+          }
+        }
+      } else if (msg.type === 'offer') {
+        // Received offer from monitor - create connection
+        await handleOffer(msg.from, msg.data);
+      } else if (msg.type === 'answer') {
+        // Received answer from monitor
+        await handleAnswer(msg.from, msg.data);
+      } else if (msg.type === 'ice') {
+        // Received ICE candidate
+        await handleIceCandidate(msg.from, msg.data);
+      }
+    } catch (error) {
+      log(`Error: ${error.message}`, 'err');
+    }
+  };
+
+  ws.onclose = (e) => {
+    setStatus('disconnected', 'Disconnected');
+    log(`Disconnected (${e.code})`, 'warn');
+    
+    // Close all peer connections
+    for (const [peerId, pc] of peerConnections.entries()) {
+      pc.close();
+    }
+    peerConnections.clear();
+  };
+
+  ws.onerror = () => log('WebSocket error', 'err');
+}
+
+async function handleOffer(fromId, offerData) {
+  log(`Received offer from ${fromId}`);
+  
+  // Create new peer connection for this monitor
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  });
+  
+  peerConnections.set(fromId, pc);
+  log(`Created peer connection for ${fromId} (total: ${peerConnections.size})`);
+
+  // Add camera tracks
+  if (stream) {
+    stream.getTracks().forEach(track => {
+      pc.addTrack(track, stream);
+    });
+    log(`Added tracks to ${fromId}`);
+  }
+
+  // Handle ICE candidates
+  pc.onicecandidate = (event) => {
+    if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'ice',
+        target: fromId,
+        data: event.candidate
+      }));
+    }
+  };
+
+  // Handle connection state
+  pc.onconnectionstatechange = () => {
+    log(`WebRTC ${fromId}: ${pc.connectionState}`);
+    if (pc.connectionState === 'connected') {
+      setStatus('connected', `Streaming to ${peerConnections.size} monitor(s)`);
+    } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+      log(`Monitor ${fromId} disconnected`);
+      peerConnections.delete(fromId);
+      if (peerConnections.size === 0) {
+        setStatus('disconnected', 'No monitors connected');
+      } else {
+        setStatus('connected', `Streaming to ${peerConnections.size} monitor(s)`);
+      }
+    }
+  };
+
+  // Check if we can set remote description
+  if (pc.signalingState !== 'stable' && pc.signalingState !== 'have-local-offer') {
+    log(`Cannot set offer in state: ${pc.signalingState}`, 'warn');
+    return;
+  }
+
+  try {
+    // Set remote description
+    await pc.setRemoteDescription(new RTCSessionDescription(offerData));
+    
+    // Create and send answer
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    
+    ws.send(JSON.stringify({
+      type: 'answer',
+      target: fromId,
+      data: {
+        type: answer.type,
+        sdp: answer.sdp
+      }
+    }));
+    log('Sent answer');
+  } catch (error) {
+    log(`Error handling offer: ${error.message}`, 'err');
+  }
+}
+
+async function handleAnswer(fromId, answerData) {
+  const pc = peerConnections.get(fromId);
+  if (!pc) {
+    log(`No peer connection for ${fromId}`, 'err');
+    return;
+  }
+  
+  // Only set remote description if we're in the right state
+  if (pc.signalingState !== 'have-local-offer') {
+    log(`Cannot set answer in state: ${pc.signalingState}`, 'warn');
+    return;
+  }
+  
+  try {
+    log(`Received answer from ${fromId}`);
+    await pc.setRemoteDescription(new RTCSessionDescription(answerData));
+    log(`WebRTC connected to ${fromId}!`, 'ok');
+    setStatus('connected', `Streaming to ${peerConnections.size} monitor(s)`);
+  } catch (error) {
+    log(`Error setting remote answer from ${fromId}: ${error.message}`, 'err');
+  }
+}
+
+async function handleIceCandidate(fromId, candidate) {
+  const pc = peerConnections.get(fromId);
+  if (pc && candidate) {
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    } catch (error) {
+      log(`Error adding ICE candidate from ${fromId}: ${error.message}`, 'err');
+    }
+  }
+}
+
+// ── No frame loop needed - WebRTC handles streaming ──────────────────────
+
+// ── Canvas overlay (not used in camera page - monitor shows detections) ───
+
+// ── Settings ───────────────────────────────────────────────────────────────
+function applySettings() {
+  mirror = document.getElementById('cfg-mirror').value === '1';
+  video.style.transform = mirror ? 'scaleX(-1)' : 'none';
+  log('Settings applied');
+}
+
+// ── Status helper ──────────────────────────────────────────────────────────
+function setStatus(state, label) {
+  const dot = document.getElementById('status-dot');
+  dot.className = state;
+  document.getElementById('status-label').textContent = label;
+  document.getElementById('s-status').textContent = label;
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+// Load configuration from config.json
+fetch('../config.json')
+  .then(r => r.json())
+  .then(data => {
+    document.getElementById('cfg-endpoint').value = data.apiEndpoint || 'http://localhost:8080';
+  })
+  .catch(() => {
+    // Fallback: Auto-detect from current page origin
+    const origin = window.location.origin;
+    const endpoint = origin.replace(/:\d+/, ':8080');
+    document.getElementById('cfg-endpoint').value = endpoint;
+  });
+
+document.getElementById('s-client').textContent = clientId;
+
+window.addEventListener('resize', () => {
+  overlay.width = 0;
+});
+
+enumerateCameras();
+</script>
+</body>
+</html>

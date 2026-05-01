@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GuardianEye Monitor (WebRTC)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%);
+      color: #eee;
+      font-family: 'Segoe UI', sans-serif;
+      min-height: 100dvh;
+      display: flex; flex-direction: column;
+    }
+
+    #topbar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 14px 20px;
+      background: rgba(10, 14, 39, 0.95);
+      border-bottom: 2px solid rgba(0, 212, 255, 0.3);
+      flex-wrap: wrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+    
+    #brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-right: auto;
+    }
+    
+    #brand-icon {
+      font-size: 24px;
+    }
+    
+    #brand-name {
+      font-size: 20px;
+      font-weight: 700;
+      color: #00d4ff;
+      letter-spacing: 0.5px;
+    }
+
+    #dot {
+      width: 10px; height: 10px; border-radius: 50%; background: #555;
+    }
+    #dot.on  { background: #00d4ff; box-shadow: 0 0 10px #00d4ff; }
+    #dot.off { background: #dc3545; }
+    #lbl { font-size: 12px; color: #aaa; font-weight: 600; }
+
+    button, input, select {
+      background: #1a1f3a; color: #eee;
+      border: 1px solid #2a3150; border-radius: 8px;
+      padding: 8px 14px; font-size: 13px; cursor: pointer;
+      transition: all 0.2s;
+    }
+    button:hover, select:hover { background: #2a3150; border-color: #00d4ff; }
+    button.primary { 
+      background: #00d4ff; 
+      border-color: #00d4ff; 
+      color: #0a0e27;
+      font-weight: 700;
+    }
+    button.primary:hover { background: #00b8e6; }
+
+    /* Layout */
+    #content { 
+      padding: 14px; 
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      max-width: 1400px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .card {
+      background: rgba(26, 31, 58, 0.6); 
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      border-radius: 12px; 
+      padding: 16px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+    .card h2 { 
+      font-size: 11px; 
+      text-transform: uppercase; 
+      color: #00d4ff; 
+      margin-bottom: 12px; 
+      letter-spacing: 1px;
+      font-weight: 700;
+    }
+
+    /* Video container */
+    #video-wrap {
+      position: relative;
+      width: 100%;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    #video-wrap.fullscreen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 9999;
+      border-radius: 0;
+    }
+    #remote-video {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #000;
+    }
+
+    #log {
+      font-size: 11px; color: #555; font-family: monospace;
+      max-height: 200px; overflow-y: auto;
+      background: #0a0e27;
+      padding: 10px;
+      border-radius: 6px;
+    }
+    #log p { margin-bottom: 2px; }
+    #log p.err  { color: #dc3545; }
+    #log p.ok   { color: #28a745; }
+    #log p.warn { color: #ffc107; }
+  </style>
+</head>
+<body>
+
+<div id="topbar">
+  <div id="brand">
+    <span id="brand-icon">👁️</span>
+    <span id="brand-name">GuardianEye (WebRTC)</span>
+  </div>
+  
+  <div id="dot" class="off"></div>
+  <span id="lbl">Disconnected</span>
+  
+  <button class="primary" onclick="connect()">Connect</button>
+  <button onclick="disconnect()">Disconnect</button>
+  <button onclick="toggleFullscreen()">⛶ Fullscreen</button>
+</div>
+
+<div id="content">
+  <!-- Video -->
+  <div class="card">
+    <h2>Live Stream (WebRTC - Video + Audio)</h2>
+    <div id="video-wrap">
+      <video id="remote-video" autoplay playsinline controls></video>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="card">
+    <h2>Connection Log</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+let ws = null;
+let pc = null;
+const remoteVideo = document.getElementById('remote-video');
+
+// Load configuration from config.json
+let API_ENDPOINT = 'http://localhost:8080';
+let AUTH_TOKEN = 'your-secret-token';
+
+fetch('../config.json')
+  .then(r => r.json())
+  .then(data => {
+    API_ENDPOINT = data.apiEndpoint || API_ENDPOINT;
+    AUTH_TOKEN = data.authToken || AUTH_TOKEN;
+    console.log('Config loaded:', { API_ENDPOINT });
+  })
+  .catch(err => {
+    console.warn('Failed to load config, using defaults:', err);
+  });
+
+function log(msg, type = '') {
+  const el = document.getElementById('log');
+  const p  = document.createElement('p');
+  if (type) p.className = type;
+  p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  el.prepend(p);
+  if (el.children.length > 50) el.lastChild.remove();
+  console.log(msg);
+}
+
+function setStatus(on, label) {
+  document.getElementById('dot').className = on ? 'on' : 'off';
+  document.getElementById('lbl').textContent = label;
+}
+
+async function connect() {
+  disconnect();
+  
+  setStatus(false, 'Connecting…');
+  log('Initializing WebRTC connection...');
+  
+  // Create peer connection
+  pc = new RTCPeerConnection({
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' }
+    ]
+  });
+  
+  // Handle incoming tracks
+  pc.ontrack = (event) => {
+    log(`Received ${event.track.kind} track`, 'ok');
+    if (event.streams && event.streams[0]) {
+      remoteVideo.srcObject = event.streams[0];
+      log('Video stream connected!', 'ok');
+      setStatus(true, 'Connected');
+    }
+  };
+  
+  // Handle connection state
+  pc.onconnectionstatechange = () => {
+    log(`Connection state: ${pc.connectionState}`);
+    if (pc.connectionState === 'connected') {
+      setStatus(true, 'Connected');
+    } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+      setStatus(false, 'Disconnected');
+    }
+  };
+  
+  // Handle ICE candidates
+  pc.onicecandidate = (event) => {
+    if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'ice',
+        candidate: event.candidate
+      }));
+    }
+  };
+  
+  // Connect to signaling server
+  const wsProto = API_ENDPOINT.startsWith('https') ? 'wss' : 'ws';
+  const wsUrl = API_ENDPOINT.replace(/^https?/, wsProto) + `/api/v1/ws/webrtc/monitor?token=${encodeURIComponent(AUTH_TOKEN)}`;
+  
+  log('Connecting to signaling server...');
+  ws = new WebSocket(wsUrl);
+  
+  ws.onopen = async () => {
+    log('Signaling server connected', 'ok');
+    
+    // Create offer
+    try {
+      const offer = await pc.createOffer({
+        offerToReceiveVideo: true,
+        offerToReceiveAudio: true
+      });
+      await pc.setLocalDescription(offer);
+      log('Created offer');
+      
+      // Send offer to server
+      ws.send(JSON.stringify({
+        type: offer.type,
+        sdp: offer.sdp
+      }));
+      log('Sent offer to server');
+    } catch (error) {
+      log(`Error creating offer: ${error.message}`, 'err');
+    }
+  };
+  
+  ws.onmessage = async (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      
+      if (data.type === 'answer') {
+        log('Received answer from server');
+        const answer = new RTCSessionDescription(data);
+        await pc.setRemoteDescription(answer);
+        log('Set remote description (answer)', 'ok');
+      } else if (data.type === 'ice') {
+        log('Received ICE candidate');
+        await pc.addIceCandidate(data.candidate);
+      }
+    } catch (error) {
+      log(`Error handling message: ${error.message}`, 'err');
+    }
+  };
+  
+  ws.onerror = (error) => {
+    log('WebSocket error', 'err');
+    setStatus(false, 'Error');
+  };
+  
+  ws.onclose = () => {
+    log('Signaling server disconnected', 'warn');
+    setStatus(false, 'Disconnected');
+  };
+}
+
+function disconnect() {
+  if (pc) {
+    pc.close();
+    pc = null;
+    log('Peer connection closed');
+  }
+  if (ws) {
+    ws.close();
+    ws = null;
+    log('WebSocket closed');
+  }
+  if (remoteVideo.srcObject) {
+    remoteVideo.srcObject.getTracks().forEach(track => track.stop());
+    remoteVideo.srcObject = null;
+  }
+  setStatus(false, 'Disconnected');
+}
+
+function toggleFullscreen() {
+  const wrap = document.getElementById('video-wrap');
+  
+  if (!document.fullscreenElement) {
+    if (wrap.requestFullscreen) {
+      wrap.requestFullscreen();
+    } else if (wrap.webkitRequestFullscreen) {
+      wrap.webkitRequestFullscreen();
+    }
+    wrap.classList.add('fullscreen');
+  } else {
+    if (document.exitFullscreen) {
+      document.exitFullscreen();
+    } else if (document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
+    }
+    wrap.classList.remove('fullscreen');
+  }
+}
+
+// Handle fullscreen change
+document.addEventListener('fullscreenchange', () => {
+  const wrap = document.getElementById('video-wrap');
+  if (!document.fullscreenElement) {
+    wrap.classList.remove('fullscreen');
+  }
+});
+
+// Auto-connect on load
+log('Page loaded - ready to connect');
+</script>
+</body>
+</html>

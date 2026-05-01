@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Server Test</title>
+  <style>
+    body {
+      background: #0a0e27;
+      color: #00d4ff;
+      font-family: 'Segoe UI', sans-serif;
+      padding: 40px;
+      text-align: center;
+    }
+    .box {
+      background: #1a1f3a;
+      border: 2px solid #00d4ff;
+      border-radius: 12px;
+      padding: 30px;
+      margin: 20px auto;
+      max-width: 600px;
+    }
+    .success { color: #00ff00; }
+    .error { color: #ff0000; }
+    button {
+      background: #00d4ff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 24px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #0a0e27;
+      cursor: pointer;
+      margin: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h1>GuardianEye Server Test</h1>
+  
+  <div class="box">
+    <h2>Server Status</h2>
+    <p id="serverStatus">Testing...</p>
+  </div>
+  
+  <div class="box">
+    <h2>Camera Access Test</h2>
+    <p id="cameraStatus">Click button to test</p>
+    <button onclick="testCamera()">Test Camera</button>
+  </div>
+  
+  <div class="box">
+    <h2>Access URLs</h2>
+    <p><strong>Current URL:</strong> <span id="currentUrl"></span></p>
+    <p><strong>Protocol:</strong> <span id="protocol"></span></p>
+    <p><strong>Host:</strong> <span id="host"></span></p>
+  </div>
+  
+  <script>
+    // Display current URL info
+    document.getElementById('currentUrl').textContent = window.location.href;
+    document.getElementById('protocol').textContent = window.location.protocol;
+    document.getElementById('host').textContent = window.location.host;
+    
+    // Test server
+    if (window.location.protocol === 'file:') {
+      document.getElementById('serverStatus').innerHTML = '<span class="error">❌ ERROR: You are opening the file directly!</span><br><br>You must access via server:<br><strong>http://localhost:8080/web/test.html</strong>';
+    } else {
+      document.getElementById('serverStatus').innerHTML = '<span class="success">✅ Server is working!</span><br>You are accessing via the web server.';
+    }
+    
+    // Test camera
+    async function testCamera() {
+      const statusEl = document.getElementById('cameraStatus');
+      
+      try {
+        statusEl.textContent = 'Checking...';
+        
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          statusEl.innerHTML = '<span class="error">❌ getUserMedia not available</span><br><br>Possible reasons:<br>1. Not using HTTPS or localhost<br>2. Browser doesn\'t support it<br>3. Opening file directly (use server URL)';
+          return;
+        }
+        
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        
+        // Stop the stream immediately
+        stream.getTracks().forEach(track => track.stop());
+        
+        statusEl.innerHTML = '<span class="success">✅ Camera access works!</span><br>You can use the camera pages.';
+        
+      } catch (error) {
+        statusEl.innerHTML = '<span class="error">❌ Camera access failed</span><br><br>Error: ' + error.message;
+      }
+    }
+  </script>
+</body>
+</html>

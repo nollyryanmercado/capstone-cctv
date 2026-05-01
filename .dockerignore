@@ -1,0 +1,91 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# Testing
+.pytest_cache/
+.hypothesis/
+*.cover
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+*.md
+!README.md
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Node modules (if any)
+node_modules/
+.expo/
+.expo-shared/
+
+# Mobile app (not needed in Docker)
+android/
+ios/
+components/
+screens/
+services/
+assets/
+App.tsx
+app.json
+app.config.js
+babel.config.js
+package.json
+package-lock.json
+tsconfig.json
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Recordings (will be mounted as volume)
+recordings/*.webm
+recordings/*.mp4
+
+# Certificates (will be generated or mounted)
+# cert.pem
+# key.pem
+
+# Environment files
+.env.local
+.env.development
+.env.production
+
+# Batch files
+*.bat
+
+# Test files
+test_*.py
+*_test.py
